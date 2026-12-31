@@ -1,0 +1,57 @@
+# Team-Safe Core: committed as lefthook.yml in shared repos.
+# CI re-runs these checks independently; lefthook-local.yml cannot disable them.
+pre-commit:
+  parallel: false
+  commands:
+    verify-binaries:
+      run: |
+        for bin in git gitleaks python3; do
+          command -v "$bin" >/dev/null 2>&1 || { echo "team-safe: required binary missing: $bin" >&2; exit 1; }
+        done
+    gitleaks:
+      run: gitleaks protect --staged --redact
+    large-files:
+      run: |
+        python3 - <<'PY'
+        import subprocess
+        import sys
+        out = subprocess.run(
+            ["git", "diff", "--cached", "--name-only", "-z", "--diff-filter=ACMR"],
+            capture_output=True,
+        ).stdout
+        fail = 0
+        for raw in out.split(b"\0"):
+            if not raw:
+                continue
+            file = raw.decode()
+            result = subprocess.run(
+                ["git", "cat-file", "-s", ":" + file],
+                capture_output=True,
+                text=True,
+            )
+            size = int(result.stdout.strip() or 0) if result.returncode == 0 else 0
+            if size > 5242880:
+                print(f"team-safe: staged file over 5 MB: {file} ({size} bytes)", file=sys.stderr)
+                fail = 1
+        sys.exit(fail)
+        PY
+    conflict-markers:
+      run: |
+        if git diff --cached -U0 | grep -Eq '^\+(<{7}|>{7})([[:space:]]|$)'; then
+          echo "team-safe: merge-conflict marker in staged changes" >&2
+          git diff --cached -U0 | grep -En '^\+(<{7}|>{7})([[:space:]]|$)' >&2
+          exit 1
+        fi
+pre-push:
+  commands:
+    anti-weakening-warn:
+      run: |
+        script=""
+        for candidate in ./scripts/check-anti-weakening.sh "${PRAWN_PACKS_DIR:-$HOME/.cache/prawn-packs/theprawnsource}/scripts/check-anti-weakening.sh"; do
+          if [ -x "$candidate" ]; then script="$candidate"; break; fi
+        done
+        if [ -z "$script" ]; then
+          echo "team-safe: check-anti-weakening.sh not found locally; CI enforces anti-weakening"
+          exit 0
+        fi
+        "$script" --warn

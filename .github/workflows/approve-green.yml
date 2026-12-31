@@ -1,0 +1,24 @@
+name: Approve Green
+
+on:
+  workflow_dispatch:
+    inputs:
+      commit_sha:
+        description: Full 40-hex SHA on the default branch to promote to green
+        type: string
+        required: true
+      reason:
+        description: Why this commit is being promoted
+        type: string
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  approve-green:
+    uses: hongyime/theprawnsource/.github/workflows/reusable-approve-green.yml@v1
+    with:
+      commit_sha: ${{ inputs.commit_sha }}
+      reason: ${{ inputs.reason }}
+      default_branch: master
